@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ノノグラム ピクロス ミニ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .cell {
+      width: 36px; height: 36px;
+      border: 1px solid #9ca3af;
+      cursor: pointer;
+      user-select: none;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+      transition: background 0.1s;
+      box-sizing: border-box;
+    }
+    .cell.filled { background: #1e3a5f; color: #1e3a5f; }
+    .cell.marked { background: #fef9c3; color: #6b7280; }
+    .cell.hint-fill { background: #bbf7d0; }
+    .cell.wrong { background: #fecaca !important; }
+    .cell:hover { opacity: 0.85; }
+    .hint-label { font-size: 11px; font-weight: bold; color: #374151; min-width: 20px; text-align: center; }
+    .celebrate { animation: celebrate 0.8s ease; }
+    @keyframes celebrate {
+      0% { transform: scale(1); }
+      30% { transform: scale(1.05); }
+      60% { transform: scale(0.97); }
+      100% { transform: scale(1); }
+    }
+    .grid-5 .cell { width: 44px; height: 44px; }
+    .grid-7 .cell { width: 36px; height: 36px; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-2xl mx-auto px-4 py-6">
+  <h1 class="text-2xl font-bold text-center text-gray-800 mb-1">🖼️ ノノグラム ピクロス ミニ</h1>
+  <p class="text-center text-gray-500 text-sm mb-4">ヒントから絵を完成させるロジックパズル</p>
+
+  <!-- Controls -->
+  <div class="flex flex-wrap gap-2 justify-center mb-4">
+    <select id="puzzleSelect" class="border rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" aria-label="パズルを選択">
+    </select>
+    <button id="btnHint" class="bg-yellow-500 text-white px-3 py-1.5 rounded text-sm hover:bg-yellow-600 transition" aria-label="ヒント（1マス自動塗り）">ヒント</button>
+    <button id="btnReset" class="bg-gray-500 text-white px-3 py-1.5 rounded text-sm hover:bg-gray-600 transition" aria-label="リセット">リセット</button>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="flex gap-4 justify-center text-sm mb-4">
+    <div class="flex items-center gap-1"><span class="text-gray-500">ミス:</span><span id="missCount" class="font-bold text-red-500">0</span><span class="text-gray-400">/5</span></div>
+    <div class="flex items-center gap-1"><span class="text-gray-500">タイム:</span><span id="timerDisplay" class="font-bold text-blue-600">0:00</span></div>
+    <div class="flex items-center gap-1"><span class="text-gray-500">ヒント:</span><span id="hintUsed" class="font-bold text-yellow-600">0</span></div>
+    <div id="clearedBadge" class="hidden bg-green-100 text-green-700 px-2 py-0.5 rounded font-bold">✓ クリア済み</div>
+  </div>
+
+  <!-- Message -->
+  <div id="msgArea" class="text-center text-sm font-semibold min-h-5 mb-3 text-blue-600"></div>
+
+  <!-- Puzzle Grid -->
+  <div id="puzzleContainer" class="flex justify-center items-start"></div>
+
+  <!-- Cleared List -->
+  <div class="mt-6">
+    <h2 class="text-sm font-bold text-gray-600 mb-2">クリア済みパズル</h2>
+    <div id="clearedList" class="flex flex-wrap gap-2"></div>
+  </div>
+</div>
+
+<script>
+// Puzzle definitions: each puzzle has a grid (1=filled, 0=empty)
+const PUZZLES = [
+  // 5x5 Easy puzzles
+  {
+    id: 'e1', title: 'ハート (5x5)', size: 5,
+    grid: [
+      [0,1,0,1,0],
+      [1,1,1,1,1],
+      [1,1,1,1,1],
+      [0,1,1,1,0],
+      [0,0,1,0,0]
+    ]
+  },
+  {
+    id: 'e2', title: 'チェック (5x5)', size: 5,
+    grid: [
+      [1,0,1,0,1],
+      [0,1,0,1,0],
+      [1,0,1,0,1],
+      [0,1,0,1,0],
+      [1,0,1,0,1]
+    ]
+  },
+  {
+    id: 'e3', title: 'スマイル (5x5)', size: 5,
+    grid: [
+      [0,1,0,1,0],
+      [0,1,0,1,0],
+      [0,0,0,0,0],
+      [1,0,0,0,1],
+      [0,1,1,1,0]
+    ]
+  },
+  {
+    id: 'e4', title: '十字 (5x5)', size: 5,
+    grid: [
+      [0,0,1,0,0],
+      [0,0,1,0,0],
+      [1,1,1,1,1],
+      [0,0,1,0,0],
+      [0,0,1,0,0]
+    ]
+  },
+  {
+    id: 'e5', title: '矢印 (5x5)', size: 5,
+    grid: [
+      [0,0,1,0,0],
+      [0,1,1,0,0],
+      [1,1,1,1,1],
+      [0,1,1,0,0],
+      [0,0,1,0,0]
+    ]
+  },
+  // 7x7 Hard puzzles
+  {
+    id: 'h1', title: '家 (7x7)', size: 7,
+    grid: [
+      [0,0,0,1,0,0,0],
+      [0,0,1,1,1,0,0],
+      [0,1,1,1,1,1,0],
+      [1,1,1,1,1,1,1],
+      [0,1,1,0,1,1,0],
+      [0,1,1,0,1,1,0],
+      [0,1,1,1,1,1,0]
+    ]
+  },
+  {
+    id: 'h2', title: '魚 (7x7)', size: 7,
+    grid: [
+      [0,0,0,0,0,1,1],
+      [0,0,1,1,1,1,0],
+      [0,1,1,1,1,1,0],
+      [1,1,1,1,1,1,1],
+      [0,1,1,1,1,1,0],
+      [0,0,1,1,1,1,0],
+      [0,0,0,0,0,1,1]
+    ]
+  },
+  {
+    id: 'h3', title: 'ロケット (7x7)', size: 7,
+    grid: [
+      [0,0,1,1,1,0,0],
+      [0,1,1,1,1,1,0],
+      [0,1,1,1,1,1,0],
+      [1,1,1,1,1,1,1],
+      [0,1,1,1,1,1,0],
+      [0,0,0,1,0,0,0],
+      [0,0,1,0,1,0,0]
+    ]
+  },
+  {
+    id: 'h4', title: '木 (7x7)', size: 7,
+    grid: [
+      [0,0,0,1,0,0,0],
+      [0,0,1,1,1,0,0],
+      [0,1,1,1,1,1,0],
+      [1,1,1,1,1,1,1],
+      [0,0,0,1,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,1,1,1,0,0]
+    ]
+  },
+  {
+    id: 'h5', title: '星 (7x7)', size: 7,
+    grid: [
+      [0,0,0,1,0,0,0],
+      [0,0,0,1,0,0,0],
+      [1,1,1,1,1,1,1],
+      [0,1,0,1,0,1,0],
+      [1,0,1,1,1,0,1],
+      [0,0,0,1,0,0,0],
+      [0,0,1,0,1,0,0]
+    ]
+  }
+];
+
+function computeHints(grid, size) {
+  const rowHints = [], colHints = [];
+  for (let r = 0; r < size; r++) {
+    const h = [];
+    let cnt = 0;
+    for (let c = 0; c < size; c++) {
+      if (grid[r][c]) cnt++;
+      else if (cnt) { h.push(cnt); cnt = 0; }
+    }
+    if (cnt) h.push(cnt);
+    rowHints.push(h.length ? h : [0]);
+  }
+  for (let c = 0; c < size; c++) {
+    const h = [];
+    let cnt = 0;
+    for (let r = 0; r < size; r++) {
+      if (grid[r][c]) cnt++;
+      else if (cnt) { h.push(cnt); cnt = 0; }
+    }
+    if (cnt) h.push(cnt);
+    colHints.push(h.length ? h : [0]);
+  }
+  return { rowHints, colHints };
+}
+
+let current = null; // { puzzle, state[][], miss, timer, hintUsed, done }
+let timerInterval = null;
+let cleared = {};
+
+function loadStorage() {
+  const s = localStorage.getItem('nonogram_cleared');
+  if (s) cleared = JSON.parse(s);
+}
+function saveCleared() {
+  localStorage.setItem('nonogram_cleared', JSON.stringify(cleared));
+}
+
+function populatePuzzleSelect() {
+  const sel = document.getElementById('puzzleSelect');
+  sel.innerHTML = '';
+  const easy = PUZZLES.filter(p => p.size === 5);
+  const hard = PUZZLES.filter(p => p.size === 7);
+  const addGroup = (label, arr) => {
+    const og = document.createElement('optgroup');
+    og.label = label;
+    arr.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.title + (cleared[p.id] ? ' ✓' : '');
+      og.appendChild(opt);
+    });
+    sel.appendChild(og);
+  };
+  addGroup('Easy (5×5)', easy);
+  addGroup('Hard (7×7)', hard);
+}
+
+function loadPuzzle(id) {
+  const puzzle = PUZZLES.find(p => p.id === id);
+  if (!puzzle) return;
+  clearInterval(timerInterval);
+
+  const { rowHints, colHints } = computeHints(puzzle.grid, puzzle.size);
+  const state = Array.from({ length: puzzle.size }, () => Array(puzzle.size).fill(0));
+  // 0=empty, 1=filled, 2=marked(X)
+
+  current = { puzzle, rowHints, colHints, state, miss: 0, seconds: 0, hintUsed: 0, done: false };
+
+  document.getElementById('missCount').textContent = '0';
+  document.getElementById('hintUsed').textContent = '0';
+  document.getElementById('timerDisplay').textContent = '0:00';
+  document.getElementById('msgArea').textContent = '';
+  document.getElementById('clearedBadge').classList.add('hidden');
+  if (cleared[id]) document.getElementById('clearedBadge').classList.remove('hidden');
+
+  renderPuzzle();
+  renderClearedList();
+
+  timerInterval = setInterval(() => {
+    if (!current.done) {
+      current.seconds++;
+      const m = Math.floor(current.seconds / 60);
+      const s = current.seconds % 60;
+      document.getElementById('timerDisplay').textContent = m + ':' + String(s).padStart(2, '0');
+    }
+  }, 1000);
+}
+
+function renderPuzzle() {
+  if (!current) return;
+  const { puzzle, rowHints, colHints, state } = current;
+  const size = puzzle.size;
+  const container = document.getElementById('puzzleContainer');
+  container.innerHTML = '';
+
+  const maxColHintLen = Math.max(...colHints.map(h => h.length));
+  const maxRowHintLen = Math.max(...rowHints.map(h => h.length));
+
+  const table = document.createElement('table');
+  table.style.borderCollapse = 'collapse';
+  table.setAttribute('role', 'grid');
+  table.setAttribute('aria-label', `ノノグラム ${size}x${size}`);
+
+  // Column hint rows
+  for (let hi = 0; hi < maxColHintLen; hi++) {
+    const tr = document.createElement('tr');
+    // row hint offset cells
+    for (let ri = 0; ri < maxRowHintLen; ri++) {
+      const td = document.createElement('td');
+      td.style.width = '24px';
+      tr.appendChild(td);
+    }
+    for (let c = 0; c < size; c++) {
+      const hints = colHints[c];
+      const idx = hints.length - maxColHintLen + hi;
+      const td = document.createElement('td');
+      td.className = 'hint-label';
+      td.style.width = size === 5 ? '44px' : '36px';
+      td.style.paddingBottom = '2px';
+      td.textContent = idx >= 0 ? hints[idx] : '';
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+
+  // Grid rows
+  for (let r = 0; r < size; r++) {
+    const tr = document.createElement('tr');
+    // Row hints
+    const hints = rowHints[r];
+    for (let hi = 0; hi < maxRowHintLen; hi++) {
+      const td = document.createElement('td');
+      td.className = 'hint-label';
+      td.style.paddingRight = '4px';
+      td.style.textAlign = 'right';
+      const idx = hints.length - maxRowHintLen + hi;
+      td.textContent = idx >= 0 ? hints[idx] : '';
+      tr.appendChild(td);
+    }
+    for (let c = 0; c < size; c++) {
+      const td = document.createElement('td');
+      const cell = document.createElement('div');
+      cell.className = 'cell ' + (size === 5 ? 'grid-5' : 'grid-7');
+      if (state[r][c] === 1) cell.classList.add('filled');
+      else if (state[r][c] === 2) {
+        cell.classList.add('marked');
+        cell.textContent = '×';
+      }
+      cell.setAttribute('role', 'gridcell');
+      cell.setAttribute('aria-label', `行${r+1}列${c+1}`);
+      cell.setAttribute('tabindex', '0');
+      cell.addEventListener('click', () => handleClick(r, c));
+      cell.addEventListener('contextmenu', e => { e.preventDefault(); handleRightClick(r, c); });
+      cell.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { handleClick(r, c); e.preventDefault(); }
+        else if (e.key === 'x' || e.key === 'X') { handleRightClick(r, c); e.preventDefault(); }
+      });
+      td.appendChild(cell);
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+
+  container.appendChild(table);
+}
+
+function handleClick(r, c) {
+  if (!current || current.done) return;
+  if (current.state[r][c] === 2) return; // marked, ignore
+  if (current.state[r][c] === 1) {
+    current.state[r][c] = 0;
+  } else {
+    current.state[r][c] = 1;
+    // check if this is wrong
+    if (!current.puzzle.grid[r][c]) {
+      current.miss++;
+      document.getElementById('missCount').textContent = current.miss;
+      if (current.miss >= 5) {
+        document.getElementById('msgArea').textContent = '❌ ゲームオーバー！ミスが5回に達しました。';
+        current.done = true;
+        clearInterval(timerInterval);
+      }
+    }
+  }
+  renderPuzzle();
+  checkWin();
+}
+
+function handleRightClick(r, c) {
+  if (!current || current.done) return;
+  if (current.state[r][c] === 1) return;
+  current.state[r][c] = current.state[r][c] === 2 ? 0 : 2;
+  renderPuzzle();
+}
+
+function checkWin() {
+  if (!current || current.done) return;
+  const { puzzle, state } = current;
+  const size = puzzle.size;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (puzzle.grid[r][c] === 1 && state[r][c] !== 1) return;
+      // Extra filled cells in non-answer squares are allowed? No: if filled where 0, it counts as miss already
+    }
+  }
+  // Victory!
+  current.done = true;
+  clearInterval(timerInterval);
+  cleared[puzzle.id] = true;
+  saveCleared();
+  populatePuzzleSelect();
+  renderClearedList();
+  document.getElementById('clearedBadge').classList.remove('hidden');
+  document.getElementById('msgArea').textContent = '🎉 クリア！おめでとうございます！';
+  const container = document.getElementById('puzzleContainer');
+  container.classList.add('celebrate');
+  setTimeout(() => container.classList.remove('celebrate'), 900);
+}
+
+function renderClearedList() {
+  const list = document.getElementById('clearedList');
+  list.innerHTML = '';
+  PUZZLES.forEach(p => {
+    if (cleared[p.id]) {
+      const badge = document.createElement('span');
+      badge.className = 'bg-green-100 text-green-700 text-xs px-2 py-1 rounded border border-green-300';
+      badge.textContent = '✓ ' + p.title;
+      list.appendChild(badge);
+    }
+  });
+  if (list.children.length === 0) {
+    list.innerHTML = '<span class="text-gray-400 text-xs">まだクリアしたパズルはありません</span>';
+  }
+}
+
+document.getElementById('puzzleSelect').addEventListener('change', e => {
+  loadPuzzle(e.target.value);
+});
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  if (current) loadPuzzle(current.puzzle.id);
+});
+
+document.getElementById('btnHint').addEventListener('click', () => {
+  if (!current || current.done) return;
+  const { puzzle, state } = current;
+  const size = puzzle.size;
+  const empties = [];
+  for (let r = 0; r < size; r++)
+    for (let c = 0; c < size; c++)
+      if (puzzle.grid[r][c] === 1 && state[r][c] !== 1) empties.push([r, c]);
+  if (empties.length === 0) return;
+  const [r, c] = empties[Math.floor(Math.random() * empties.length)];
+  state[r][c] = 1;
+  current.hintUsed++;
+  document.getElementById('hintUsed').textContent = current.hintUsed;
+  renderPuzzle();
+  checkWin();
+});
+
+loadStorage();
+populatePuzzleSelect();
+loadPuzzle(PUZZLES[0].id);
+</script>
+</body>
+</html>
